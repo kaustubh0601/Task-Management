@@ -8,6 +8,7 @@ import Tasks from './pages/Tasks';
 import TaskDetails from './pages/TaskDetails';
 import PriorityLists from './pages/PriorityLists';
 import UserManagement from './pages/UserManagement';
+import AdminPage from './pages/AdminPage';
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
@@ -146,6 +147,16 @@ function App() {
               element={
                 <ProtectedRoute>
                   <UserManagement showCreateForm={true} />
+                </ProtectedRoute>
+              } 
+            />
+            
+            {/* Protected admin page route */}
+            <Route 
+              path="/admin" 
+              element={
+                <ProtectedRoute>
+                  <AdminPage />
                 </ProtectedRoute>
               } 
             />

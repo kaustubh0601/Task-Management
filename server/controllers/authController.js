@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
+const Role = require('../models/Role');
 
 /**
  * Generate JWT Token
@@ -44,17 +45,37 @@ const register = async (req, res) => {
             });
         }
 
+        // Get default role for new users (Team Leader or create one)
+        let defaultRole = await Role.findOne({ name: 'Team Leader' });
+        
+        if (!defaultRole) {
+            // Fallback: find any non-admin role or create a basic user role
+            defaultRole = await Role.findOne({ isSystem: false }) ||
+                         await Role.findOne({ name: { $ne: 'Admin' } });
+            
+            if (!defaultRole) {
+                return res.status(500).json({
+                    success: false,
+                    message: 'No default role found. Please contact administrator.'
+                });
+            }
+        }
+
         // Create new user
         const user = new User({
             username,
             email,
             password,
             firstName,
-            lastName
+            lastName,
+            role: defaultRole._id
         });
 
         // Save user to database (password will be hashed automatically)
         await user.save();
+
+        // Populate the role information for response
+        await user.populate('role', 'name description');
 
         // Generate JWT token
         const token = generateToken(user._id);
@@ -71,7 +92,11 @@ const register = async (req, res) => {
                     email: user.email,
                     firstName: user.firstName,
                     lastName: user.lastName,
-                    role: user.role,
+                    role: {
+                        _id: user.role._id,
+                        name: user.role.name,
+                        description: user.role.description
+                    },
                     fullName: user.getFullName()
                 }
             }
@@ -114,7 +139,9 @@ const login = async (req, res) => {
         }
 
         // Find user by email and include password for comparison
-        const user = await User.findOne({ email }).select('+password');
+        const user = await User.findOne({ email })
+            .select('+password')
+            .populate('role', 'name displayName description');
 
         if (!user) {
             return res.status(401).json({
@@ -156,7 +183,11 @@ const login = async (req, res) => {
                     email: user.email,
                     firstName: user.firstName,
                     lastName: user.lastName,
-                    role: user.role,
+                    role: {
+                        _id: user.role._id,
+                        name: user.role.name,
+                        description: user.role.description
+                    },
                     fullName: user.getFullName()
                 }
             }
@@ -178,7 +209,20 @@ const login = async (req, res) => {
 const getMe = async (req, res) => {
     try {
         // req.user is set by auth middleware
-        const user = req.user;
+        let user = req.user;
+        
+        // If user doesn't have role, assign default role
+        if (!user.role) {
+            const defaultRole = await Role.findOne({ name: 'Team Leader' });
+            if (defaultRole) {
+                await User.updateOne(
+                    { _id: user._id },
+                    { $set: { role: defaultRole._id } }
+                );
+                // Refetch user with role
+                user = await User.findById(user._id).populate('role', 'name displayName description');
+            }
+        }
 
         res.json({
             success: true,
@@ -189,7 +233,11 @@ const getMe = async (req, res) => {
                     email: user.email,
                     firstName: user.firstName,
                     lastName: user.lastName,
-                    role: user.role,
+                    role: user.role ? {
+                        _id: user.role._id,
+                        name: user.role.name,
+                        description: user.role.description
+                    } : null,
                     fullName: user.getFullName(),
                     isActive: user.isActive,
                     createdAt: user.createdAt

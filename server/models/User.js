@@ -32,11 +32,11 @@ const userSchema = new mongoose.Schema({
         select: false // Don't include password in queries by default
     },
     
-    // User role for permissions (admin can add/remove users)
+    // User role reference for advanced permissions
     role: {
-        type: String,
-        enum: ['user', 'admin'],
-        default: 'user'
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Role',
+        required: true
     },
     
     // Profile information
@@ -59,17 +59,29 @@ const userSchema = new mongoose.Schema({
     }
 }, {
     timestamps: true, // Automatically add createdAt and updatedAt
-    toJSON: { 
-        transform: function(doc, ret) {
-            delete ret.password; // Remove password from JSON output
-            return ret;
-        }
-    }
 });
 
 // Index for better query performance
 userSchema.index({ email: 1 });
 userSchema.index({ username: 1 });
+userSchema.index({ role: 1 });
+
+// Virtual field to get role name for easy access
+userSchema.virtual('roleName', {
+    ref: 'Role',
+    localField: 'role',
+    foreignField: '_id',
+    justOne: true
+});
+
+// Enable virtual fields in JSON output
+userSchema.set('toJSON', { 
+    virtuals: true,
+    transform: function(doc, ret) {
+        delete ret.password; // Remove password from JSON output
+        return ret;
+    }
+});
 
 /**
  * Hash password before saving to database
@@ -107,6 +119,70 @@ userSchema.methods.getFullName = function() {
         return `${this.firstName} ${this.lastName}`;
     }
     return this.username;
+};
+
+/**
+ * Check if user has a specific permission
+ * @param {string} category - Permission category (user, property, data)
+ * @param {string} action - Permission action (create, read, update, delete, export, import)
+ * @returns {Promise<boolean>} - True if user has the permission
+ */
+userSchema.methods.hasPermission = async function(category, action) {
+    try {
+        await this.populate({
+            path: 'role',
+            populate: {
+                path: 'permissions',
+                model: 'Permission'
+            }
+        });
+
+        if (!this.role || !this.role.permissions) {
+            return false;
+        }
+
+        return this.role.permissions.some(permission => 
+            permission.category === category && permission.action === action
+        );
+    } catch (error) {
+        console.error('Error checking permission:', error);
+        return false;
+    }
+};
+
+/**
+ * Check if user is admin
+ * @returns {Promise<boolean>} - True if user has admin role
+ */
+userSchema.methods.isAdmin = async function() {
+    try {
+        await this.populate('role');
+        return this.role && this.role.name === 'Admin';
+    } catch (error) {
+        console.error('Error checking admin status:', error);
+        return false;
+    }
+};
+
+/**
+ * Get all user permissions
+ * @returns {Promise<Array>} - Array of permission objects
+ */
+userSchema.methods.getPermissions = async function() {
+    try {
+        await this.populate({
+            path: 'role',
+            populate: {
+                path: 'permissions',
+                model: 'Permission'
+            }
+        });
+
+        return this.role && this.role.permissions ? this.role.permissions : [];
+    } catch (error) {
+        console.error('Error getting permissions:', error);
+        return [];
+    }
 };
 
 // Create and export the User model

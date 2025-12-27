@@ -24,8 +24,16 @@ const auth = async (req, res, next) => {
         // Verify token
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
         
-        // Get user from token (excluding password)
-        const user = await User.findById(decoded.id).select('-password');
+        // Get user from token (excluding password) and populate role
+        const user = await User.findById(decoded.id)
+            .select('-password')
+            .populate({
+                path: 'role',
+                populate: {
+                    path: 'permissions',
+                    model: 'Permission'
+                }
+            });
         
         if (!user) {
             return res.status(401).json({
@@ -74,7 +82,7 @@ const auth = async (req, res, next) => {
  * Admin Role Middleware
  * Checks if authenticated user has admin role
  */
-const adminAuth = (req, res, next) => {
+const adminAuth = async (req, res, next) => {
     // First check if user is authenticated
     if (!req.user) {
         return res.status(401).json({
@@ -83,15 +91,61 @@ const adminAuth = (req, res, next) => {
         });
     }
 
-    // Check if user has admin role
-    if (req.user.role !== 'admin') {
-        return res.status(403).json({
+    try {
+        // Check if user has admin role using the new role system
+        const isAdmin = await req.user.isAdmin();
+        
+        if (!isAdmin) {
+            return res.status(403).json({
+                success: false,
+                message: 'Admin access required'
+            });
+        }
+
+        next();
+    } catch (error) {
+        console.error('Admin auth error:', error);
+        return res.status(500).json({
             success: false,
-            message: 'Admin access required'
+            message: 'Error checking admin privileges'
         });
     }
+};
 
-    next();
+/**
+ * Permission-based middleware factory
+ * Creates middleware that checks if user has specific permission
+ */
+const requirePermission = (category, action) => {
+    return async (req, res, next) => {
+        // First check if user is authenticated
+        if (!req.user) {
+            return res.status(401).json({
+                success: false,
+                message: 'Authentication required'
+            });
+        }
+
+        try {
+            const hasPermission = await req.user.hasPermission(category, action);
+            
+            if (!hasPermission) {
+                return res.status(403).json({
+                    success: false,
+                    message: `Permission required: ${category} ${action}`,
+                    requiredPermission: { category, action }
+                });
+            }
+
+            next();
+        } catch (error) {
+            console.error('Permission check error:', error);
+            return res.status(500).json({
+                success: false,
+                message: 'Error checking permissions'
+            });
+        }
+    };
 };
 
 /**
@@ -105,7 +159,15 @@ const optionalAuth = async (req, res, next) => {
         if (authHeader && authHeader.startsWith('Bearer ')) {
             const token = authHeader.substring(7);
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
-            const user = await User.findById(decoded.id).select('-password');
+            const user = await User.findById(decoded.id)
+                .select('-password')
+                .populate({
+                    path: 'role',
+                    populate: {
+                        path: 'permissions',
+                        model: 'Permission'
+                    }
+                });
             
             if (user && user.isActive) {
                 req.user = user;
@@ -121,6 +183,9 @@ const optionalAuth = async (req, res, next) => {
 
 module.exports = {
     auth,
+    authenticateToken: auth, // Alias for consistency
     adminAuth,
+    requireAdmin: adminAuth, // Alias for consistency
+    requirePermission,
     optionalAuth
 };

@@ -16,10 +16,11 @@ const DashboardLayout = ({ children }) => {
   const navigation = [
     { name: 'Dashboard', href: '/dashboard', icon: '📊' },
     { name: 'Priority Lists', href: '/priorities', icon: '🎯' },
-    // Only show All Tasks for admins
-    ...(user?.role === 'admin' ? [
+    // Check if user has admin role or specific permissions
+    ...(user?.role?.name === 'Admin' ? [
       { name: 'All Tasks', href: '/tasks', icon: '📝' },
       { name: 'User Management', href: '/users', icon: '👥' },
+      { name: 'Administration', href: '/admin', icon: '⚙️' },
     ] : []),
   ];
 
@@ -66,7 +67,9 @@ const DashboardLayout = ({ children }) => {
               <p className="text-sm font-medium text-gray-900">
                 {user?.fullName || user?.username}
               </p>
-              <p className="text-xs text-gray-500 capitalize">{user?.role}</p>
+              <p className="text-xs text-gray-500 capitalize">
+                {user?.role?.displayName || user?.role?.name || user?.role}
+              </p>
             </div>
           </div>
         </div>
