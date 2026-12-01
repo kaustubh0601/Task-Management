@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { PermissionProvider } from './context/PermissionContext';
 import Login from './components/auth/Login';
 import Register from './components/auth/Register';
 import Dashboard from './pages/Dashboard';
@@ -8,6 +9,7 @@ import Tasks from './pages/Tasks';
 import TaskDetails from './pages/TaskDetails';
 import PriorityLists from './pages/PriorityLists';
 import UserManagement from './pages/UserManagement';
+import RolesPermissions from './pages/RolesPermissions';
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
@@ -56,11 +58,12 @@ const PublicRoute = ({ children }) => {
 function App() {
   return (
     <AuthProvider>
-      <Router>
-        <div className="min-h-screen bg-gray-50">
-          <Routes>
-            {/* Default route redirects to dashboard */}
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <PermissionProvider>
+        <Router>
+          <div className="min-h-screen bg-gray-50">
+            <Routes>
+              {/* Default route redirects to dashboard */}
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
             
             {/* Authentication routes - redirect if already logged in */}
             <Route 
@@ -150,12 +153,23 @@ function App() {
               } 
             />
             
+            {/* Protected roles & permissions route */}
+            <Route 
+              path="/roles" 
+              element={
+                <ProtectedRoute>
+                  <RolesPermissions />
+                </ProtectedRoute>
+              } 
+            />
+            
             {/* Catch all route */}
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </div>
       </Router>
-    </AuthProvider>
+    </PermissionProvider>
+  </AuthProvider>
   );
 }
 

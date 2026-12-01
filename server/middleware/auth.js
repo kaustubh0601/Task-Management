@@ -25,7 +25,10 @@ const auth = async (req, res, next) => {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
         
         // Get user from token (excluding password)
-        const user = await User.findById(decoded.id).select('-password');
+        const user = await User.findById(decoded.id)
+            .select('-password')
+            .populate('role')
+            .populate('department');
         
         if (!user) {
             return res.status(401).json({
@@ -74,24 +77,32 @@ const auth = async (req, res, next) => {
  * Admin Role Middleware
  * Checks if authenticated user has admin role
  */
-const adminAuth = (req, res, next) => {
-    // First check if user is authenticated
-    if (!req.user) {
-        return res.status(401).json({
-            success: false,
-            message: 'Authentication required'
-        });
-    }
+const adminAuth = async (req, res, next) => {
+    try {
+        if (!req.user) {
+            return res.status(401).json({
+                success: false,
+                message: 'Authentication required'
+            });
+        }
 
-    // Check if user has admin role
-    if (req.user.role !== 'admin') {
-        return res.status(403).json({
-            success: false,
-            message: 'Admin access required'
-        });
-    }
+        const hasAdmin = await req.user.hasAnyPermission([
+            'system_management',
+            'manage_roles',
+            'manage_departments'
+        ]);
 
-    next();
+        if (!hasAdmin) {
+            return res.status(403).json({
+                success: false,
+                message: 'Admin access required'
+            });
+        }
+
+        next();
+    } catch (err) {
+        return res.status(500).json({ success: false, message: 'Error checking admin access' });
+    }
 };
 
 /**
@@ -105,22 +116,110 @@ const optionalAuth = async (req, res, next) => {
         if (authHeader && authHeader.startsWith('Bearer ')) {
             const token = authHeader.substring(7);
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
-            const user = await User.findById(decoded.id).select('-password');
+            const user = await User.findById(decoded.id)
+                .select('-password')
+                .populate('role')
+                .populate('department');
             
             if (user && user.isActive) {
                 req.user = user;
             }
         }
-        
         next();
     } catch (error) {
-        // If token is invalid, just continue without user
         next();
     }
+};
+
+/**
+ * Permission Check Middleware
+ * Checks if user has required permission(s)
+ * @param {string|Array} permissions - Single permission or array of permissions
+ * @param {boolean} requireAll - If true, user must have all permissions. If false, user needs at least one
+ */
+const checkPermission = (permissions, requireAll = false) => {
+    return async (req, res, next) => {
+        try {
+            if (!req.user) {
+                return res.status(401).json({
+                    success: false,
+                    message: 'Authentication required'
+                });
+            }
+
+            const permissionsArray = Array.isArray(permissions) ? permissions : [permissions];
+            
+            let hasAccess = false;
+            if (requireAll) {
+                hasAccess = await req.user.hasAllPermissions(permissionsArray);
+            } else {
+                hasAccess = await req.user.hasAnyPermission(permissionsArray);
+            }
+
+            if (!hasAccess) {
+                const userPermissions = await req.user.getPermissions();
+                return res.status(403).json({
+                    success: false,
+                    message: 'You do not have permission to perform this action',
+                    requiredPermissions: permissionsArray,
+                    userPermissions
+                });
+            }
+
+            next();
+        } catch (error) {
+            console.error('Permission check error:', error.message);
+            res.status(500).json({
+                success: false,
+                message: 'Error checking permissions'
+            });
+        }
+    };
+};
+
+/**
+ * Department Access Middleware
+ * Checks if user has access to specific department
+ */
+const checkDepartmentAccess = (allowOwnDepartmentOnly = true) => {
+    return async (req, res, next) => {
+        try {
+            if (!req.user) {
+                return res.status(401).json({
+                    success: false,
+                    message: 'Authentication required'
+                });
+            }
+
+            // System admins can access all departments
+            const hasSystemAccess = await req.user.hasPermission('system_management');
+            if (hasSystemAccess) {
+                return next();
+            }
+
+            if (allowOwnDepartmentOnly && !req.user.department) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'You are not assigned to any department'
+                });
+            }
+
+            req.userDepartment = req.user.department;
+            next();
+        } catch (error) {
+            console.error('Department access check error:', error.message);
+            res.status(500).json({
+                success: false,
+                message: 'Error checking department access'
+            });
+        }
+    };
 };
 
 module.exports = {
     auth,
     adminAuth,
-    optionalAuth
+    optionalAuth,
+    checkPermission,
+    checkDepartmentAccess
 };

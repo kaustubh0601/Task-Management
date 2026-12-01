@@ -1,5 +1,29 @@
-const { User, Task } = require('../models');
+const { User, Task, Role } = require('../models');
 const mongoose = require('mongoose');
+
+// Map legacy/simple role names to system role names
+const ROLE_NAME_ALIASES = {
+    'user': 'Manager',
+    'admin': 'Admin',
+    'team_leader': 'Team Leader',
+    'team leader': 'Team Leader'
+};
+
+async function resolveRoleId(roleInput) {
+    if (!roleInput) return null;
+    // If ObjectId-like
+    if (mongoose.Types.ObjectId.isValid(roleInput)) {
+        const roleDoc = await Role.findById(roleInput);
+        return roleDoc ? roleDoc._id : null;
+    }
+    if (typeof roleInput === 'string') {
+        const normalized = roleInput.trim();
+        const aliasName = ROLE_NAME_ALIASES[normalized.toLowerCase()] || normalized;
+        const roleDoc = await Role.findOne({ name: new RegExp(`^${aliasName}$`, 'i') });
+        return roleDoc ? roleDoc._id : null;
+    }
+    return null;
+}
 
 /**
  * Get all users (Admin only)
@@ -19,7 +43,15 @@ const getAllUsers = async (req, res) => {
         const query = {};
         
         // Apply filters
-        if (role) query.role = role;
+        if (role) {
+            if (mongoose.Types.ObjectId.isValid(role)) {
+                query.role = role;
+            } else {
+                const roleDoc = await Role.findOne({ name: new RegExp(`^${role}$`, 'i') });
+                if (roleDoc) query.role = roleDoc._id;
+                else query.role = null; // will yield empty results
+            }
+        }
         if (isActive !== undefined) query.isActive = isActive === 'true';
         
         // Search in username, email, firstName, lastName
@@ -38,6 +70,8 @@ const getAllUsers = async (req, res) => {
         // Execute query with pagination
         const users = await User.find(query)
             .select('-password') // Exclude password
+            .populate('role', 'name permissions')
+            .populate('department', 'name')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(parseInt(limit));
@@ -85,7 +119,10 @@ const getUserById = async (req, res) => {
             });
         }
 
-        const user = await User.findById(id).select('-password');
+        const user = await User.findById(id)
+            .select('-password')
+            .populate('role', 'name permissions')
+            .populate('department', 'name');
 
         if (!user) {
             return res.status(404).json({
@@ -141,7 +178,8 @@ const getUserById = async (req, res) => {
  */
 const createUser = async (req, res) => {
     try {
-        const { username, email, password, firstName, lastName, role } = req.body;
+        console.log('createUser called body:', req.body);
+        const { username, email, password, firstName, lastName, role, department, customPermissions } = req.body;
 
         // Validate required fields
         if (!username || !email || !password) {
@@ -163,6 +201,28 @@ const createUser = async (req, res) => {
             });
         }
 
+        // Resolve role: accept ObjectId, role name, or legacy alias; default to Manager if missing
+        let roleId = await resolveRoleId(role);
+        if (!roleId) {
+            const defaultRole = await Role.findOne({ name: 'Manager' });
+            roleId = defaultRole ? defaultRole._id : null;
+        }
+
+        // Validate department if provided
+        if (department) {
+            const { Department } = require('../models');
+            const deptExists = await Department.findById(department);
+            if (!deptExists) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid department ID'
+                });
+            }
+        }
+
+        // Debug: log role resolution
+        try { console.log('createUser payload role:', role, '-> resolved roleId:', roleId?.toString()); } catch {}
+
         // Create new user
         const user = new User({
             username,
@@ -170,10 +230,18 @@ const createUser = async (req, res) => {
             password,
             firstName,
             lastName,
-            role: role || 'user'
+            role: roleId,
+            department,
+            customPermissions: customPermissions || [],
+            legacyRole: 'user' // Default legacy role
         });
 
         await user.save();
+
+        await user.populate([
+            { path: 'role', select: 'name permissions' },
+            { path: 'department', select: 'name' }
+        ]);
 
         // Return user data (password excluded automatically)
         res.status(201).json({
@@ -187,6 +255,7 @@ const createUser = async (req, res) => {
                     firstName: user.firstName,
                     lastName: user.lastName,
                     role: user.role,
+                    department: user.department,
                     isActive: user.isActive,
                     fullName: user.getFullName()
                 }
@@ -195,6 +264,7 @@ const createUser = async (req, res) => {
 
     } catch (error) {
         console.error('Create user error:', error.message);
+        if (error && error.stack) console.error(error.stack);
         
         if (error.name === 'ValidationError') {
             const errors = Object.values(error.errors).map(err => err.message);
@@ -219,7 +289,7 @@ const createUser = async (req, res) => {
 const updateUser = async (req, res) => {
     try {
         const { id } = req.params;
-        const { username, email, firstName, lastName, role, isActive } = req.body;
+        const { username, email, firstName, lastName, role, department, isActive, customPermissions } = req.body;
 
         // Validate ObjectId
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -275,20 +345,52 @@ const updateUser = async (req, res) => {
             }
         }
 
+        // Resolve role if provided (accept id, name, or alias)
+        let roleId = undefined;
+        if (role !== undefined) {
+            if (!role) {
+                roleId = null;
+            } else {
+                roleId = await resolveRoleId(role);
+                if (!roleId) {
+                    return res.status(400).json({ success: false, message: 'Invalid role' });
+                }
+            }
+        }
+
+        // Validate department if provided
+        if (department !== undefined) {
+            if (department) {
+                const { Department } = require('../models');
+                const deptExists = await Department.findById(department);
+                if (!deptExists) {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'Invalid department ID'
+                    });
+                }
+            }
+        }
+
         // Update user fields
         const updateData = {};
         if (username !== undefined) updateData.username = username;
         if (email !== undefined) updateData.email = email;
         if (firstName !== undefined) updateData.firstName = firstName;
         if (lastName !== undefined) updateData.lastName = lastName;
-        if (role !== undefined) updateData.role = role;
+        if (roleId !== undefined) updateData.role = roleId;
+        if (department !== undefined) updateData.department = department;
         if (isActive !== undefined) updateData.isActive = isActive;
+        if (customPermissions !== undefined) updateData.customPermissions = customPermissions;
 
         const updatedUser = await User.findByIdAndUpdate(
             id,
             updateData,
             { new: true, runValidators: true }
-        ).select('-password');
+        )
+            .select('-password')
+            .populate('role', 'name permissions')
+            .populate('department', 'name');
 
         res.json({
             success: true,

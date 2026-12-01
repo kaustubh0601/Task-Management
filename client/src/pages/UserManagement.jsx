@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import { useAuth } from '../context/AuthContext';
-import { usersAPI } from '../services/api';
+import { usePermissions, PERMISSIONS } from '../context/PermissionContext';
+import { usersAPI, rolesAPI } from '../services/api';
 
 const UserManagement = ({ showCreateForm = false }) => {
   const { user } = useAuth();
+  const { hasPermission, isAdmin } = usePermissions();
   const [users, setUsers] = useState([]);
+  const [roles, setRoles] = useState([]); // full role objects when available
+  const [roleOptions, setRoleOptions] = useState([]); // options for dropdown
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(showCreateForm);
   const [editingUser, setEditingUser] = useState(null);
@@ -27,7 +31,7 @@ const UserManagement = ({ showCreateForm = false }) => {
     username: '',
     email: '',
     password: '',
-    role: 'user'
+    role: '' // will default later
   });
 
   const fetchUsers = useCallback(async () => {
@@ -66,12 +70,12 @@ const UserManagement = ({ showCreateForm = false }) => {
   }, [pagination.currentPage, pagination.limit, filters]);
 
   useEffect(() => {
-    // Check if user is admin
-    if (user?.role !== 'admin') {
+    // Load only if user has access (admin or can view users)
+    if (!isAdmin() && !hasPermission(PERMISSIONS.VIEW_USERS)) {
       return;
     }
     fetchUsers();
-  }, [user, fetchUsers]);
+  }, [user, fetchUsers, hasPermission, isAdmin]);
 
   useEffect(() => {
     if (showCreateForm) {
@@ -82,11 +86,42 @@ const UserManagement = ({ showCreateForm = false }) => {
         username: '',
         email: '',
         password: '',
-        role: 'user'
+        role: roleOptions.find(r => /manager/i.test(r.label))?.value || ''
       });
       setShowForm(true);
     }
   }, [showCreateForm]);
+
+  // Fetch roles dynamically (attempt). Requires manage_roles; fallback to static list.
+  useEffect(() => {
+    const fetchRoles = async () => {
+      try {
+        // Try API (will work if user has manage_roles permission)
+        const res = await rolesAPI.getRoles();
+        const apiRoles = res.data?.data?.roles || res.data?.roles || [];
+        setRoles(apiRoles);
+        const opts = apiRoles
+          .filter(r => r.isActive !== false)
+          .map(r => ({ value: r.id || r._id, label: r.name }));
+        setRoleOptions(opts);
+        // If current form role empty, default to Manager if present
+        setFormData(prev => ({
+          ...prev,
+          role: prev.role || opts.find(o => /manager/i.test(o.label))?.value || (opts[0]?.value || '')
+        }));
+      } catch (err) {
+        // Fallback static roles (names only; backend resolves) if forbidden/unauthorized
+        const fallbackNames = ['Admin','Manager','Team Leader','Executive','Seller','Buyer'];
+        const opts = fallbackNames.map(n => ({ value: n, label: n }));
+        setRoleOptions(opts);
+        setFormData(prev => ({
+          ...prev,
+          role: prev.role || opts.find(o => /manager/i.test(o.label))?.value || 'Manager'
+        }));
+      }
+    };
+    fetchRoles();
+  }, []);
 
   const handleFilterChange = (key, value) => {
     setFilters(prev => ({
@@ -122,7 +157,7 @@ const UserManagement = ({ showCreateForm = false }) => {
         username: '',
         email: '',
         password: '',
-        role: 'user'
+        role: roleOptions.find(r => /manager/i.test(r.label))?.value || ''
       });
       fetchUsers();
       
@@ -148,19 +183,20 @@ const UserManagement = ({ showCreateForm = false }) => {
       username: '',
       email: '',
       password: '',
-      role: 'user'
+      role: roleOptions.find(r => /manager/i.test(r.label))?.value || ''
     });
   }, []);
 
   const handleEditUser = (userToEdit) => {
     setEditingUser(userToEdit);
+    const existingRole = userToEdit.role && typeof userToEdit.role === 'object' ? (userToEdit.role.id || userToEdit.role._id || userToEdit.role.name) : (userToEdit.role || '');
     setFormData({
       firstName: userToEdit.firstName || '',
       lastName: userToEdit.lastName || '',
       username: userToEdit.username,
       email: userToEdit.email,
       password: '',
-      role: userToEdit.role
+      role: existingRole
     });
     setShowForm(true);
   };
@@ -279,12 +315,13 @@ const UserManagement = ({ showCreateForm = false }) => {
                 Role
               </label>
               <select
-                value={formData.role || 'user'}
+                value={formData.role}
                 onChange={(e) => handleInputChange('role', e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
+                {roleOptions.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </div>
 
@@ -309,8 +346,8 @@ const UserManagement = ({ showCreateForm = false }) => {
     );
   }, [showForm, editingUser, formData, handleFormSubmit, handleFormClose, handleInputChange]);
 
-  // Check if user is admin
-  if (!user || user.role !== 'admin') {
+  // Gate page by permissions (admin or VIEW_USERS)
+  if (!user || (!isAdmin() && !hasPermission(PERMISSIONS.VIEW_USERS))) {
     return (
       <DashboardLayout>
         <div className="text-center py-12">
@@ -367,8 +404,9 @@ const UserManagement = ({ showCreateForm = false }) => {
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">All Roles</option>
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
+                {roleOptions.map(opt => (
+                  <option key={opt.value} value={opt.label}>{opt.label}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -419,13 +457,18 @@ const UserManagement = ({ showCreateForm = false }) => {
                       {userItem.email}
                     </td>
                     <td className="px-6 py-4">
-                      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                        userItem.role === 'admin' 
-                          ? 'bg-purple-100 text-purple-800' 
-                          : 'bg-green-100 text-green-800'
-                      }`}>
-                        {userItem.role === 'admin' ? 'Admin' : 'User'}
-                      </span>
+                      {(() => {
+                        const roleObj = userItem.role;
+                        const roleName = typeof roleObj === 'object' ? roleObj.name : roleObj;
+                        const isAdminRole = /admin/i.test(roleName || '');
+                        return (
+                          <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                            isAdminRole ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+                          }`}>
+                            {roleName || 'Unknown'}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500">
                       {new Date(userItem.createdAt).toLocaleDateString()}

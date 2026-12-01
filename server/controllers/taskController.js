@@ -1,4 +1,4 @@
-const { Task, User } = require('../models');
+const { Task, User, PERMISSIONS } = require('../models');
 const mongoose = require('mongoose');
 
 /**
@@ -94,10 +94,19 @@ const getTasks = async (req, res) => {
         // Build query filters
         const query = {};
         
-        // If user is not admin, only show tasks assigned to them
-        if (req.user.role !== 'admin') {
+        // Determine elevated/system access using permissions
+        const hasSystemAccess = await req.user.hasAnyPermission([
+            PERMISSIONS.SYSTEM_MANAGEMENT,
+            PERMISSIONS.MANAGE_ROLES,
+            PERMISSIONS.MANAGE_DEPARTMENTS
+        ]);
+
+        // If user does not have system-level access, restrict visibility
+        if (!hasSystemAccess) {
+            // Non-admin users can only see their own tasks
             query.assignedTo = req.user._id;
         } else if (assignedTo) {
+            // Admin/system users can filter by any assignee
             query.assignedTo = assignedTo;
         }
 
@@ -183,9 +192,14 @@ const getTaskById = async (req, res) => {
             });
         }
 
-        // Check if user has permission to view this task
-        if (req.user.role !== 'admin' && 
-            !task.assignedTo._id.equals(req.user._id) && 
+        // Check if user has permission to view this task (system access bypasses)
+        const hasSystemAccess = await req.user.hasAnyPermission([
+            PERMISSIONS.SYSTEM_MANAGEMENT,
+            PERMISSIONS.MANAGE_ROLES,
+            PERMISSIONS.MANAGE_DEPARTMENTS
+        ]);
+        if (!hasSystemAccess &&
+            !task.assignedTo._id.equals(req.user._id) &&
             !task.createdBy._id.equals(req.user._id)) {
             return res.status(403).json({
                 success: false,
@@ -233,9 +247,14 @@ const updateTask = async (req, res) => {
             });
         }
 
-        // Check permissions (creator, assignee, or admin can edit)
-        if (req.user.role !== 'admin' && 
-            !task.assignedTo.equals(req.user._id) && 
+        // Check permissions (creator, assignee, or system-level user can edit)
+        const hasSystemAccess = await req.user.hasAnyPermission([
+            PERMISSIONS.SYSTEM_MANAGEMENT,
+            PERMISSIONS.MANAGE_ROLES,
+            PERMISSIONS.MANAGE_DEPARTMENTS
+        ]);
+        if (!hasSystemAccess &&
+            !task.assignedTo.equals(req.user._id) &&
             !task.createdBy.equals(req.user._id)) {
             return res.status(403).json({
                 success: false,
@@ -323,8 +342,13 @@ const deleteTask = async (req, res) => {
             });
         }
 
-        // Check permissions (creator or admin can delete)
-        if (req.user.role !== 'admin' && !task.createdBy.equals(req.user._id)) {
+        // Check permissions (creator or system-level user can delete)
+        const hasSystemAccess = await req.user.hasAnyPermission([
+            PERMISSIONS.SYSTEM_MANAGEMENT,
+            PERMISSIONS.MANAGE_ROLES,
+            PERMISSIONS.MANAGE_DEPARTMENTS
+        ]);
+        if (!hasSystemAccess && !task.createdBy.equals(req.user._id)) {
             return res.status(403).json({
                 success: false,
                 message: 'Only task creator or admin can delete tasks'
@@ -382,9 +406,14 @@ const updateTaskStatus = async (req, res) => {
             });
         }
 
-        // Check permissions (assignee, creator, or admin can update status)
-        if (req.user.role !== 'admin' && 
-            !task.assignedTo.equals(req.user._id) && 
+        // Check permissions (assignee, creator, or system-level user can update status)
+        const hasSystemAccess = await req.user.hasAnyPermission([
+            PERMISSIONS.SYSTEM_MANAGEMENT,
+            PERMISSIONS.MANAGE_ROLES,
+            PERMISSIONS.MANAGE_DEPARTMENTS
+        ]);
+        if (!hasSystemAccess &&
+            !task.assignedTo.equals(req.user._id) &&
             !task.createdBy.equals(req.user._id)) {
             return res.status(403).json({
                 success: false,
@@ -431,9 +460,14 @@ const getTasksByPriority = async (req, res) => {
             });
         }
 
-        // Build query based on user role
+        // Build query based on user permissions
         let query = { priority };
-        if (req.user.role !== 'admin') {
+        const hasSystemAccess = await req.user.hasAnyPermission([
+            PERMISSIONS.SYSTEM_MANAGEMENT,
+            PERMISSIONS.MANAGE_ROLES,
+            PERMISSIONS.MANAGE_DEPARTMENTS
+        ]);
+        if (!hasSystemAccess) {
             query.assignedTo = req.user._id;
         }
 

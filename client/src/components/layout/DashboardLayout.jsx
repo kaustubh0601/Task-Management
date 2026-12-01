@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { usePermissions, PERMISSIONS } from '../../context/PermissionContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 const DashboardLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { user, logout } = useAuth();
+  const { hasPermission, isAdmin } = usePermissions();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -16,10 +18,17 @@ const DashboardLayout = ({ children }) => {
   const navigation = [
     { name: 'Dashboard', href: '/dashboard', icon: '📊' },
     { name: 'Priority Lists', href: '/priorities', icon: '🎯' },
-    // Only show All Tasks for admins
-    ...(user?.role === 'admin' ? [
+    // Show All Tasks for users with VIEW_TASKS permission
+    ...(hasPermission(PERMISSIONS.VIEW_TASKS) || isAdmin() ? [
       { name: 'All Tasks', href: '/tasks', icon: '📝' },
+    ] : []),
+    // Show User Management for users with MANAGE_USERS permission
+    ...(hasPermission(PERMISSIONS.VIEW_USERS) || isAdmin() ? [
       { name: 'User Management', href: '/users', icon: '👥' },
+    ] : []),
+    // Show Roles & Permissions for users with MANAGE_ROLES permission
+    ...(hasPermission(PERMISSIONS.MANAGE_ROLES) ? [
+      { name: 'Roles & Permissions', href: '/roles', icon: '🔐' },
     ] : []),
   ];
 
@@ -66,7 +75,9 @@ const DashboardLayout = ({ children }) => {
               <p className="text-sm font-medium text-gray-900">
                 {user?.fullName || user?.username}
               </p>
-              <p className="text-xs text-gray-500 capitalize">{user?.role}</p>
+              <p className="text-xs text-gray-500 capitalize">
+                {user?.role?.displayName || user?.role?.name || user?.legacyRole || 'User'}
+              </p>
             </div>
           </div>
         </div>
@@ -126,7 +137,7 @@ const DashboardLayout = ({ children }) => {
 
             {/* Quick Actions */}
             <div className="flex items-center space-x-4">
-              {user?.role === 'admin' && (
+              {hasPermission(PERMISSIONS.CREATE_TASKS) && (
                 <button 
                   onClick={() => navigate('/tasks/new')}
                   className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-200"
@@ -134,7 +145,7 @@ const DashboardLayout = ({ children }) => {
                   + New Task
                 </button>
               )}
-              {user?.role === 'admin' && (
+              {hasPermission(PERMISSIONS.CREATE_USERS) && (
                 <button 
                   onClick={() => navigate('/users/new')}
                   className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-200"

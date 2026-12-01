@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { tasksAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { usePermissions, PERMISSIONS } from '../../context/PermissionContext';
 import TaskForm from './TaskForm';
 
 const TaskList = ({ showCreateForm = false }) => {
   const { user } = useAuth();
+  const { hasPermission, isAdmin } = usePermissions();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showTaskForm, setShowTaskForm] = useState(showCreateForm);
@@ -42,8 +44,9 @@ const TaskList = ({ showCreateForm = false }) => {
         ...filters
       };
 
-      // For regular users, only show their assigned tasks
-      if (user?.role === 'user') {
+      // For regular users without VIEW_TASKS permission, only show their assigned tasks
+      const canViewAllTasks = hasPermission(PERMISSIONS.VIEW_TASKS) || isAdmin();
+      if (!canViewAllTasks) {
         params.assignedToMe = true;
       }
 
@@ -70,7 +73,7 @@ const TaskList = ({ showCreateForm = false }) => {
     } finally {
       setLoading(false);
     }
-  }, [pagination.currentPage, pagination.limit, sort.sortBy, sort.sortOrder, filters, user?.role]);
+  }, [pagination.currentPage, pagination.limit, sort.sortBy, sort.sortOrder, filters, hasPermission, isAdmin]);
 
   useEffect(() => {
     fetchTasks();
@@ -317,15 +320,23 @@ const TaskList = ({ showCreateForm = false }) => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
           <div>
             <h2 className="text-lg font-medium text-gray-900 mb-1">
-              {user?.role === 'admin' ? 'All Tasks' : 'My Tasks'}
+              {hasPermission(PERMISSIONS.VIEW_TASKS) || isAdmin() ? 'All Tasks' : 'My Tasks'}
             </h2>
             <p className="text-sm text-gray-600">
-              {user?.role === 'admin' 
+              {hasPermission(PERMISSIONS.VIEW_TASKS) || isAdmin()
                 ? 'Manage all tasks in the system' 
                 : 'Tasks assigned to you'
               }
             </p>
           </div>
+          {(hasPermission(PERMISSIONS.CREATE_TASKS) || isAdmin()) && !showTaskForm && (
+            <button
+              onClick={() => setShowTaskForm(true)}
+              className="mt-3 sm:mt-0 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
+            >
+              + Create Task
+            </button>
+          )}
         </div>
 
         {/* Filters */}
@@ -399,7 +410,7 @@ const TaskList = ({ showCreateForm = false }) => {
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                 Priority
               </th>
-              {user?.role === 'admin' && (
+              {(hasPermission(PERMISSIONS.UPDATE_TASKS) || isAdmin()) && (
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Status
                 </th>
@@ -429,7 +440,7 @@ const TaskList = ({ showCreateForm = false }) => {
                 <td className="px-6 py-4">
                   <PriorityBadge priority={task.priority} />
                 </td>
-                {user?.role === 'admin' && (
+                {(hasPermission(PERMISSIONS.UPDATE_TASKS) || isAdmin()) && (
                   <td className="px-6 py-4">
                     <StatusDropdown task={task} />
                   </td>
@@ -458,24 +469,24 @@ const TaskList = ({ showCreateForm = false }) => {
                   )}
                 </td>
                 <td className="px-6 py-4 text-sm font-medium space-x-2">
-                  {user?.role === 'admin' ? (
-                    // Admin can edit and delete
-                    <>
-                      <button 
-                        onClick={() => handleEditTask(task)}
-                        className="text-blue-600 hover:text-blue-900"
-                      >
-                        Edit
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteTask(task._id)}
-                        className="text-red-600 hover:text-red-900"
-                      >
-                        Delete
-                      </button>
-                    </>
-                  ) : (
-                    // Regular users can only update status
+                  {(hasPermission(PERMISSIONS.UPDATE_TASKS) || isAdmin()) && (
+                    <button 
+                      onClick={() => handleEditTask(task)}
+                      className="text-blue-600 hover:text-blue-900"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {(hasPermission(PERMISSIONS.DELETE_TASKS) || isAdmin()) && (
+                    <button 
+                      onClick={() => handleDeleteTask(task._id)}
+                      className="text-red-600 hover:text-red-900"
+                    >
+                      Delete
+                    </button>
+                  )}
+                  {!hasPermission(PERMISSIONS.UPDATE_TASKS) && !isAdmin() && (
+                    // Users without UPDATE permission can only update status
                     <select
                       value={task.status}
                       onChange={(e) => handleStatusUpdate(task._id, e.target.value)}

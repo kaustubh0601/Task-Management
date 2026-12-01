@@ -10,7 +10,7 @@ const TaskForm = ({ task = null, onSubmit, onCancel, isOpen = false }) => {
     priority: 'medium',
     status: 'pending',
     assignedTo: '',
-    dueDate: '',
+    dueDate: new Date().toISOString().split('T')[0],
     tags: ''
   });
   const [errors, setErrors] = useState({});
@@ -35,7 +35,7 @@ const TaskForm = ({ task = null, onSubmit, onCancel, isOpen = false }) => {
         priority: 'medium',
         status: 'pending',
         assignedTo: '',
-        dueDate: '',
+        dueDate: new Date().toISOString().split('T')[0],
         tags: ''
       });
     }
@@ -86,7 +86,9 @@ const TaskForm = ({ task = null, onSubmit, onCancel, isOpen = false }) => {
       newErrors.description = 'Description is required';
     }
 
-    if (formData.dueDate) {
+    if (!formData.dueDate) {
+      newErrors.dueDate = 'Due date is required';
+    } else {
       const dueDate = new Date(formData.dueDate);
       const today = new Date();
       today.setHours(0, 0, 0, 0);

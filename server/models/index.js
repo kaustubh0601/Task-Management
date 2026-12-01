@@ -5,8 +5,13 @@
 
 const User = require('./User');
 const Task = require('./Task');
+const Department = require('./Department');
+const { Role, PERMISSIONS } = require('./Role');
 
 module.exports = {
     User,
-    Task
+    Task,
+    Department,
+    Role,
+    PERMISSIONS
 };

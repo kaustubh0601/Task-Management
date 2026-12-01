@@ -72,7 +72,10 @@ const register = async (req, res) => {
                     firstName: user.firstName,
                     lastName: user.lastName,
                     role: user.role,
-                    fullName: user.getFullName()
+                    legacyRole: user.legacyRole,
+                    department: user.department,
+                    fullName: user.getFullName(),
+                    permissions: []
                 }
             }
         });
@@ -114,7 +117,10 @@ const login = async (req, res) => {
         }
 
         // Find user by email and include password for comparison
-        const user = await User.findOne({ email }).select('+password');
+        const user = await User.findOne({ email })
+            .select('+password')
+            .populate('role')
+            .populate('department');
 
         if (!user) {
             return res.status(401).json({
@@ -144,6 +150,9 @@ const login = async (req, res) => {
         // Generate JWT token
         const token = generateToken(user._id);
 
+        // Get user permissions
+        const permissions = await user.getPermissions();
+
         // Return user data (password excluded)
         res.json({
             success: true,
@@ -157,7 +166,10 @@ const login = async (req, res) => {
                     firstName: user.firstName,
                     lastName: user.lastName,
                     role: user.role,
-                    fullName: user.getFullName()
+                    legacyRole: user.legacyRole,
+                    department: user.department,
+                    fullName: user.getFullName(),
+                    permissions
                 }
             }
         });
@@ -180,6 +192,9 @@ const getMe = async (req, res) => {
         // req.user is set by auth middleware
         const user = req.user;
 
+        // Get user permissions
+        const permissions = await user.getPermissions();
+
         res.json({
             success: true,
             data: {
@@ -190,9 +205,12 @@ const getMe = async (req, res) => {
                     firstName: user.firstName,
                     lastName: user.lastName,
                     role: user.role,
+                    legacyRole: user.legacyRole,
+                    department: user.department,
                     fullName: user.getFullName(),
                     isActive: user.isActive,
-                    createdAt: user.createdAt
+                    createdAt: user.createdAt,
+                    permissions
                 }
             }
         });

@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions, PERMISSIONS } from '../context/PermissionContext';
 import { useNavigate } from 'react-router-dom';
 import { tasksAPI, usersAPI } from '../services/api';
 
 const Dashboard = () => {
   const { user } = useAuth();
+  const { hasPermission, isAdmin } = usePermissions();
   const navigate = useNavigate();
   const [stats, setStats] = useState({
     total: 0,
@@ -22,12 +24,15 @@ const Dashboard = () => {
     try {
       setLoading(true);
       
+      // Check if user has VIEW_TASKS permission
+      const canViewAllTasks = hasPermission(PERMISSIONS.VIEW_TASKS) || isAdmin();
+      
       // For regular users, fetch only their assigned tasks
-      // For admins, fetch all tasks
-      const params = user?.role === 'user' ? { assignedToMe: true } : {};
+      // For admins or users with VIEW_TASKS, fetch all tasks
+      const params = canViewAllTasks ? {} : { assignedToMe: true };
       
       const response = await tasksAPI.getTasks({ 
-        limit: user?.role === 'admin' ? 5 : 10, // More tasks for users, less for admin recent view
+        limit: canViewAllTasks ? 5 : 10, // More tasks for users, less for admin recent view
         sortBy: 'createdAt', 
         sortOrder: 'desc',
         ...params
@@ -38,13 +43,15 @@ const Dashboard = () => {
 
       // For stats, get appropriate task counts
       let allTasks = [];
-      if (user?.role === 'admin') {
-        // Admin sees all tasks
+      if (canViewAllTasks) {
+        // Admin or users with permission see all tasks
         const allTasksResponse = await tasksAPI.getTasks({ limit: 1000 });
         allTasks = allTasksResponse.data.data?.tasks || allTasksResponse.data.tasks || [];
         
         // Fetch user task statistics for admin dashboard
-        await fetchUserTaskStats(allTasks);
+        if (hasPermission(PERMISSIONS.VIEW_USERS) || isAdmin()) {
+          await fetchUserTaskStats(allTasks);
+        }
       } else {
         // User sees only their tasks
         const myTasksResponse = await tasksAPI.getTasks({ assignedToMe: true, limit: 1000 });
@@ -79,7 +86,7 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, [user?.role]); // Add user?.role as dependency
+  }, [user, hasPermission, isAdmin]); // Add dependencies
 
   useEffect(() => {
     fetchDashboardData();

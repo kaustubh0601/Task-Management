@@ -2,7 +2,7 @@ import axios from 'axios';
 
 // Create axios instance with base URL
 const API = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://task-management-blue-xi.vercel.app/api',
+  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api',
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
@@ -103,6 +103,45 @@ export const usersAPI = {
   
   // Get users for assignment dropdown
   getUsersForAssignment: () => API.get('/users/for-assignment'),
+};
+
+// Roles API calls
+export const rolesAPI = {
+  // Get all roles
+  getRoles: (params = {}) => API.get('/roles', { params }),
+  
+  // Get single role by ID
+  getRole: (id) => API.get(`/roles/${id}`),
+  
+  // Create new role
+  createRole: (roleData) => API.post('/roles', roleData),
+  
+  // Update role
+  updateRole: (id, roleData) => API.put(`/roles/${id}`, roleData),
+  
+  // Delete role
+  deleteRole: (id) => API.delete(`/roles/${id}`),
+  
+  // Get all permissions
+  getAllPermissions: () => API.get('/roles/permissions/list'),
+};
+
+// Departments API calls
+export const departmentsAPI = {
+  // Get all departments
+  getDepartments: (params = {}) => API.get('/departments', { params }),
+  
+  // Get single department by ID
+  getDepartment: (id) => API.get(`/departments/${id}`),
+  
+  // Create new department
+  createDepartment: (deptData) => API.post('/departments', deptData),
+  
+  // Update department
+  updateDepartment: (id, deptData) => API.put(`/departments/${id}`, deptData),
+  
+  // Delete department
+  deleteDepartment: (id) => API.delete(`/departments/${id}`),
 };
 
 export default API;

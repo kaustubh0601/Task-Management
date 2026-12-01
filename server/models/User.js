@@ -32,12 +32,31 @@ const userSchema = new mongoose.Schema({
         select: false // Don't include password in queries by default
     },
     
-    // User role for permissions (admin can add/remove users)
+    // User role reference (links to Role model)
     role: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Role',
+        required: [true, 'User role is required']
+    },
+    
+    // Legacy role field for backward compatibility
+    legacyRole: {
         type: String,
         enum: ['user', 'admin'],
         default: 'user'
     },
+    
+    // Department the user belongs to
+    department: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Department',
+        default: null
+    },
+    
+    // Additional permissions (user-specific overrides)
+    customPermissions: [{
+        type: String
+    }],
     
     // Profile information
     firstName: {
@@ -67,9 +86,7 @@ const userSchema = new mongoose.Schema({
     }
 });
 
-// Index for better query performance
-userSchema.index({ email: 1 });
-userSchema.index({ username: 1 });
+// Indexes are created via unique constraints on email and username
 
 /**
  * Hash password before saving to database
@@ -107,6 +124,73 @@ userSchema.methods.getFullName = function() {
         return `${this.firstName} ${this.lastName}`;
     }
     return this.username;
+};
+
+/**
+ * Get all permissions for a user (from role + custom permissions)
+ * @returns {Promise<Array>} - Array of permission strings
+ */
+userSchema.methods.getPermissions = async function() {
+    const permissions = new Set();
+    
+    // Add custom permissions
+    if (this.customPermissions && this.customPermissions.length > 0) {
+        this.customPermissions.forEach(p => permissions.add(p));
+    }
+    
+    // Add role permissions if role is populated
+    if (this.role) {
+        if (typeof this.role === 'object' && this.role.permissions) {
+            this.role.permissions.forEach(p => permissions.add(p));
+        } else {
+            // Role is not populated, fetch it safely
+            const { Role } = require('./Role');
+            let role = null;
+            if (mongoose.Types.ObjectId.isValid(this.role)) {
+                role = await Role.findById(this.role);
+            } else if (typeof this.role === 'string') {
+                // Handle legacy string roles like "user" or "admin"
+                const alias = this.role.trim().toLowerCase();
+                const mapped = alias === 'user' ? 'Manager' : alias === 'admin' ? 'Admin' : this.role;
+                role = await Role.findOne({ name: new RegExp(`^${mapped}$`, 'i') });
+            }
+            if (role && role.permissions) {
+                role.permissions.forEach(p => permissions.add(p));
+            }
+        }
+    }
+    
+    return Array.from(permissions);
+};
+
+/**
+ * Check if user has a specific permission
+ * @param {string} permission - Permission to check
+ * @returns {Promise<boolean>} - True if user has permission
+ */
+userSchema.methods.hasPermission = async function(permission) {
+    const permissions = await this.getPermissions();
+    return permissions.includes(permission);
+};
+
+/**
+ * Check if user has any of the specified permissions
+ * @param {Array} permissionsToCheck - Array of permissions to check
+ * @returns {Promise<boolean>} - True if user has at least one permission
+ */
+userSchema.methods.hasAnyPermission = async function(permissionsToCheck) {
+    const permissions = await this.getPermissions();
+    return permissionsToCheck.some(p => permissions.includes(p));
+};
+
+/**
+ * Check if user has all of the specified permissions
+ * @param {Array} permissionsToCheck - Array of permissions to check
+ * @returns {Promise<boolean>} - True if user has all permissions
+ */
+userSchema.methods.hasAllPermissions = async function(permissionsToCheck) {
+    const permissions = await this.getPermissions();
+    return permissionsToCheck.every(p => permissions.includes(p));
 };
 
 // Create and export the User model
