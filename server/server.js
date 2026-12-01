@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
+const { seedRoles } = require('./scripts/seedRoles');
 
 // Load environment variables
 dotenv.config();
@@ -9,8 +10,17 @@ dotenv.config();
 // Initialize Express app
 const app = express();
 
-// Connect to MongoDB
-connectDB();
+// Connect to MongoDB and seed initial data
+connectDB().then(async () => {
+    try {
+        // Automatically seed roles and permissions on startup
+        console.log('🌱 Checking for default roles and permissions...');
+        await seedRoles();
+    } catch (error) {
+        console.error('❌ Error during seeding:', error.message);
+        // Don't crash the server if seeding fails
+    }
+});
 
 // Middleware
 // CORS Configuration - Allow requests from your frontend

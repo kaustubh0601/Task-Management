@@ -218,6 +218,7 @@ const checkDepartmentAccess = (allowOwnDepartmentOnly = true) => {
 
 module.exports = {
     auth,
+    authenticateToken: auth, // Alias for consistency
     adminAuth,
     optionalAuth,
     checkPermission,

@@ -78,12 +78,6 @@ const userSchema = new mongoose.Schema({
     }
 }, {
     timestamps: true, // Automatically add createdAt and updatedAt
-    toJSON: { 
-        transform: function(doc, ret) {
-            delete ret.password; // Remove password from JSON output
-            return ret;
-        }
-    }
 });
 
 // Indexes are created via unique constraints on email and username

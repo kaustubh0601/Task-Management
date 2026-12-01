@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
+const Role = require('../models/Role');
 
 /**
  * Generate JWT Token
@@ -44,17 +45,37 @@ const register = async (req, res) => {
             });
         }
 
+        // Get default role for new users (Team Leader or create one)
+        let defaultRole = await Role.findOne({ name: 'Team Leader' });
+        
+        if (!defaultRole) {
+            // Fallback: find any non-admin role or create a basic user role
+            defaultRole = await Role.findOne({ isSystem: false }) ||
+                         await Role.findOne({ name: { $ne: 'Admin' } });
+            
+            if (!defaultRole) {
+                return res.status(500).json({
+                    success: false,
+                    message: 'No default role found. Please contact administrator.'
+                });
+            }
+        }
+
         // Create new user
         const user = new User({
             username,
             email,
             password,
             firstName,
-            lastName
+            lastName,
+            role: defaultRole._id
         });
 
         // Save user to database (password will be hashed automatically)
         await user.save();
+
+        // Populate the role information for response
+        await user.populate('role', 'name description');
 
         // Generate JWT token
         const token = generateToken(user._id);

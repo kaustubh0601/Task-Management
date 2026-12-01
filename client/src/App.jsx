@@ -10,6 +10,7 @@ import TaskDetails from './pages/TaskDetails';
 import PriorityLists from './pages/PriorityLists';
 import UserManagement from './pages/UserManagement';
 import RolesPermissions from './pages/RolesPermissions';
+import AdminPage from './pages/AdminPage';
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
@@ -159,6 +160,16 @@ function App() {
               element={
                 <ProtectedRoute>
                   <RolesPermissions />
+                </ProtectedRoute>
+              } 
+            />
+            
+            {/* Protected admin page route */}
+            <Route 
+              path="/admin" 
+              element={
+                <ProtectedRoute>
+                  <AdminPage />
                 </ProtectedRoute>
               } 
             />

@@ -91,9 +91,13 @@ const authReducer = (state, action) => {
 };
 
 // Create authentication context
+// Create authentication context
 const AuthContext = createContext();
 
-// Authentication provider component
+// Export both as named and default
+export { AuthContext };
+
+// Authentication Provider Component
 export const AuthProvider = ({ children }) => {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
